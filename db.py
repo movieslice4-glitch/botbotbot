@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS admins(id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS products(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name_ru TEXT, name_en TEXT, desc_ru TEXT, desc_en TEXT,
-    price_stars INTEGER, price_usd REAL, active INTEGER DEFAULT 1);
+    price_stars INTEGER, price_usd REAL, active INTEGER DEFAULT 1, photo TEXT);
+CREATE TABLE IF NOT EXISTS banned(id INTEGER PRIMARY KEY, created INTEGER);
 CREATE TABLE IF NOT EXISTS orders(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER, product_id INTEGER, method TEXT, amount TEXT,
@@ -33,6 +34,9 @@ async def init():
     _db = await aiosqlite.connect(DB_PATH)
     _db.row_factory = aiosqlite.Row
     await _db.executescript(SCHEMA)
+    cols = [r["name"] for r in await many("PRAGMA table_info(products)")]
+    if "photo" not in cols:
+        await _db.execute("ALTER TABLE products ADD COLUMN photo TEXT")
     await _db.commit()
 
 
@@ -77,7 +81,10 @@ async def set_lang(uid, lang):
 
 
 async def all_user_ids():
-    return [r["id"] for r in await many("SELECT id FROM users")]
+    return [
+        r["id"]
+        for r in await many("SELECT id FROM users WHERE id NOT IN (SELECT id FROM banned)")
+    ]
 
 
 # ---------- settings ----------
@@ -108,13 +115,17 @@ async def remove_admin(uid):
 
 
 # ---------- products ----------
-async def add_product(name_ru, name_en, desc_ru, desc_en, stars, usd):
+async def add_product(name_ru, name_en, desc_ru, desc_en, stars, usd, photo=None):
     lid, _ = await run(
-        "INSERT INTO products(name_ru,name_en,desc_ru,desc_en,price_stars,price_usd) "
-        "VALUES(?,?,?,?,?,?)",
-        (name_ru, name_en, desc_ru, desc_en, stars, usd),
+        "INSERT INTO products(name_ru,name_en,desc_ru,desc_en,price_stars,price_usd,photo) "
+        "VALUES(?,?,?,?,?,?,?)",
+        (name_ru, name_en, desc_ru, desc_en, stars, usd, photo),
     )
     return lid
+
+
+async def set_product_photo(pid, photo):
+    await run("UPDATE products SET photo=? WHERE id=?", (photo, pid))
 
 
 async def list_products(active_only=True):
@@ -197,3 +208,23 @@ async def stats():
         "SELECT COALESCE(SUM(CAST(amount AS REAL)),0) s FROM orders "
         "WHERE method!='stars' AND status IN ('paid','delivered')"))["s"]
     return dict(users=users, paid=paid, wait=wait, stars=int(stars), usd=usd)
+
+
+# ---------- бан ----------
+async def is_banned(uid) -> bool:
+    return await one("SELECT 1 x FROM banned WHERE id=?", (uid,)) is not None
+
+
+async def ban(uid):
+    await run("INSERT OR IGNORE INTO banned(id,created) VALUES(?,?)", (uid, int(time.time())))
+
+
+async def unban(uid):
+    await run("DELETE FROM banned WHERE id=?", (uid,))
+
+
+async def list_banned():
+    return await many(
+        "SELECT b.id, u.name FROM banned b LEFT JOIN users u ON u.id=b.id "
+        "ORDER BY b.created DESC LIMIT 50"
+    )
