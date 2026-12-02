@@ -14,7 +14,10 @@ from texts import D, T, t
 
 esc = html.escape
 
-METHODS = {"stars": "⭐ Stars", "crypto": "🪙 CryptoBot", "ton": "💎 TON", "usdt": "💵 USDT"}
+METHODS = {
+    "stars": "⭐ Stars", "crypto": "🪙 CryptoBot", "ton": "💎 TON",
+    "usdt": "💵 USDT",
+}
 STATUS_RU = {
     "pending": "⏳ ожидает оплаты",
     "review": "🔎 на проверке",
@@ -25,7 +28,7 @@ STATUS_RU = {
 
 ADMIN_BTN = "⚙️ Админ-панель"
 MENU_LABELS = {
-    T[lang][k] for lang in T for k in ("btn_shop", "btn_profile", "btn_lang", "btn_support")
+    T[lang][k] for lang in T for k in ("btn_shop", "btn_profile", "btn_lang", "btn_support", "btn_ref")
 } | {ADMIN_BTN}
 
 
@@ -164,7 +167,7 @@ async def order_card(oid: int):
 
 
 async def mark_paid(bot: Bot, oid: int) -> bool:
-    """Атомарно помечает заказ оплаченным, уведомляет покупателя и админов."""
+    """Атомарно помечает заказ оплаченным и уведомляет покупателя и админов."""
     if not await db.set_paid(oid):
         return False
     o = await db.get_order(oid)
@@ -176,3 +179,26 @@ async def mark_paid(bot: Bot, oid: int) -> bool:
     text, kb = await order_card(oid)
     await notify_admins(bot, "💰 <b>Новая оплата!</b>\n\n" + text, kb)
     return True
+
+
+# ---------------- рефералы: строки и пагинация ----------------
+def who(r: dict) -> str:
+    """@username, а если его нет: имя со ссылкой на профиль."""
+    if r.get("username"):
+        return f"@{esc(r['username'])}"
+    return f'<a href="tg://user?id={r["id"]}">{esc(r.get("name") or str(r["id"]))}</a>'
+
+
+def ref_line(r: dict) -> str:
+    return f"{'💰' if r['bought'] else '▫️'} {who(r)}"
+
+
+def plain_name(r: dict) -> str:
+    """Короткая подпись для текста кнопки (без HTML)."""
+    if r.get("username"):
+        return f"@{r['username']}"
+    return (r.get("name") or str(r["id"]))[:24]
+
+
+def pages_of(total: int, size: int) -> int:
+    return max(1, -(-total // size))

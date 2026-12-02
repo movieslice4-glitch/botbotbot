@@ -9,6 +9,7 @@ T = {
         "btn_profile": "👤 Мой профиль",
         "btn_lang": "🌐 Язык",
         "btn_support": "🆘 Поддержка",
+        "btn_ref": "🤝 Рефералы",
         "kb_hint": "⌨️ Меню внизу экрана",
         "btn_back": "⬅️ Назад",
         "btn_home": "🏠 В меню",
@@ -66,6 +67,21 @@ T = {
             "🛒 Оплаченных заказов: <b>{count}</b>\n\n"
             "📋 <b>Последние заказы</b>\n{orders}"
         ),
+        "ref_screen": (
+            "🤝 <b>Рефералы</b>\n" + D + "\n"
+            "Приглашайте друзей по своей ссылке и смотрите, кто из них уже сделал покупку.\n\n"
+            "🔗 Ваша ссылка:\n<code>{link}</code>\n\n"
+            "👥 Приглашено: <b>{count}</b>\n"
+            "💰 Уже купили: <b>{buyers}</b>"
+        ),
+        "btn_myrefs": "👥 Мои рефералы",
+        "btn_share": "📤 Поделиться ссылкой",
+        "ref_share_text": "🛍 Заходи в магазин по моей ссылке!",
+        "ref_new_user": "🎉 По вашей ссылке зарегистрировался новый пользователь!",
+        "ref_list_title": "👥 <b>Мои рефералы</b>\n" + D + "\n💰 уже купил(а)  ▫️ пока без покупок\n\n{lines}\n\nСтраница {page}/{pages}",
+        "ref_empty": "👥 <b>Мои рефералы</b>\n" + D + "\nПока никого нет. Поделитесь ссылкой 🙌",
+        "btn_prev": "◀️",
+        "btn_next": "▶️",
         "status": {
             "pending": "⏳ ожидает оплаты",
             "review": "🔎 на проверке",
@@ -82,6 +98,7 @@ T = {
         "btn_profile": "👤 My profile",
         "btn_lang": "🌐 Language",
         "btn_support": "🆘 Support",
+        "btn_ref": "🤝 Referrals",
         "kb_hint": "⌨️ Menu is at the bottom",
         "btn_back": "⬅️ Back",
         "btn_home": "🏠 Menu",
@@ -139,6 +156,21 @@ T = {
             "🛒 Paid orders: <b>{count}</b>\n\n"
             "📋 <b>Recent orders</b>\n{orders}"
         ),
+        "ref_screen": (
+            "🤝 <b>Referrals</b>\n" + D + "\n"
+            "Invite friends with your link and see which of them have already made a purchase.\n\n"
+            "🔗 Your link:\n<code>{link}</code>\n\n"
+            "👥 Invited: <b>{count}</b>\n"
+            "💰 Already bought: <b>{buyers}</b>"
+        ),
+        "btn_myrefs": "👥 My referrals",
+        "btn_share": "📤 Share link",
+        "ref_share_text": "🛍 Join the shop with my link!",
+        "ref_new_user": "🎉 A new user has registered with your link!",
+        "ref_list_title": "👥 <b>My referrals</b>\n" + D + "\n💰 has bought  ▫️ no purchases yet\n\n{lines}\n\nPage {page}/{pages}",
+        "ref_empty": "👥 <b>My referrals</b>\n" + D + "\nNo one yet. Share your link 🙌",
+        "btn_prev": "◀️",
+        "btn_next": "▶️",
         "status": {
             "pending": "⏳ awaiting payment",
             "review": "🔎 under review",

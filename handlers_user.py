@@ -1,7 +1,8 @@
 import logging
+from urllib.parse import quote
 
 from aiogram import Bot, F, Router
-from aiogram.filters import CommandStart
+from aiogram.filters import CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
@@ -16,7 +17,7 @@ from config import CRYPTOBOT_TOKEN
 from texts import D, T, t
 from utils import (
     ADMIN_BTN, admin_ids, esc, is_admin, mark_paid, not_cmd, order_card,
-    pdesc, pname, show, show_photo, show_rich, ulang,
+    pages_of, pdesc, pname, ref_line, show, show_photo, show_rich, ulang,
 )
 
 router = Router()
@@ -43,18 +44,20 @@ async def main_kb(lang: str, uid: int):
     kb = InlineKeyboardBuilder()
     kb.button(text=t(lang, "btn_shop"), callback_data="menu:shop")
     kb.button(text=t(lang, "btn_profile"), callback_data="menu:profile")
+    kb.button(text=t(lang, "btn_ref"), callback_data="menu:ref")
     kb.button(text=t(lang, "btn_lang"), callback_data="menu:lang")
     kb.button(text=t(lang, "btn_support"), callback_data="menu:support")
     if await is_admin(uid):
         kb.button(text=ADMIN_BTN, callback_data="adm:home")
-    kb.adjust(1, 2, 1, 1)
+    kb.adjust(1, 2, 2, 1)
     return kb.as_markup()
 
 
 async def reply_kb(lang: str, uid: int) -> ReplyKeyboardMarkup:
     rows = [
         [KeyboardButton(text=t(lang, "btn_shop")), KeyboardButton(text=t(lang, "btn_profile"))],
-        [KeyboardButton(text=t(lang, "btn_lang")), KeyboardButton(text=t(lang, "btn_support"))],
+        [KeyboardButton(text=t(lang, "btn_ref")), KeyboardButton(text=t(lang, "btn_support"))],
+        [KeyboardButton(text=t(lang, "btn_lang"))],
     ]
     if await is_admin(uid):
         rows.append([KeyboardButton(text=ADMIN_BTN)])
@@ -84,16 +87,35 @@ async def send_home(ev, lang: str):
 
 
 # ---------------- /start и меню ----------------
-@router.message(CommandStart())
-async def start(m: Message, state: FSMContext):
-    await state.clear()
-    existing = await db.get_user(m.from_user.id)
-    await db.upsert_user(m.from_user)
-    if not existing:
-        await m.answer(t("ru", "choose_lang"), reply_markup=lang_kb())
+def _parse_ref(payload: str):
+    if payload.startswith("ref_") and payload[4:].isdigit():
+        return int(payload[4:])
+    return None
+
+
+async def do_start(ev, payload: str = ""):
+    """Общий вход в бота: /start или кнопка после проверки подписки."""
+    u = ev.from_user
+    existing = await db.get_user(u.id)
+    await db.upsert_user(u)
+    if existing is None:
+        ref = _parse_ref(payload) or await db.pop_pending_ref(u.id)
+        if ref and await db.bind_referrer(u.id, ref):
+            try:
+                await ev.bot.send_message(ref, t(await ulang(ref), "ref_new_user"))
+            except Exception:
+                pass
+        await show(ev, t("ru", "choose_lang"), lang_kb())
         return
-    await send_home(m, existing["lang"])
-    await send_reply_kb(m, existing["lang"])
+    lang = existing["lang"] or "ru"
+    await send_home(ev, lang)
+    await send_reply_kb(ev, lang)
+
+
+@router.message(CommandStart())
+async def start(m: Message, command: CommandObject, state: FSMContext):
+    await state.clear()
+    await do_start(m, command.args or "")
 
 
 @router.callback_query(F.data == "menu:home")
@@ -211,6 +233,74 @@ async def cb_profile(cb: CallbackQuery):
     await cb.answer()
 
 
+# ---------------- рефералы ----------------
+_bot_username: str | None = None
+
+
+async def open_ref(ev):
+    global _bot_username
+    uid = ev.from_user.id
+    lang = await ulang(uid)
+    await db.upsert_user(ev.from_user)
+    if _bot_username is None:
+        _bot_username = (await ev.bot.get_me()).username
+    link = f"https://t.me/{_bot_username}?start=ref_{uid}"
+    text = t(
+        lang, "ref_screen",
+        link=link,
+        count=await db.ref_count(uid),
+        buyers=await db.ref_buyers(uid),
+    )
+    kb = InlineKeyboardBuilder()
+    kb.button(text=t(lang, "btn_myrefs"), callback_data="ref:list:0")
+    kb.button(
+        text=t(lang, "btn_share"),
+        url=f"https://t.me/share/url?url={quote(link)}&text={quote(t(lang, 'ref_share_text'))}",
+    )
+    kb.button(text=t(lang, "btn_home"), callback_data="menu:home")
+    kb.adjust(1)
+    await show(ev, text, kb.as_markup())
+
+
+@router.callback_query(F.data == "menu:ref")
+async def cb_ref(cb: CallbackQuery):
+    await open_ref(cb)
+    await cb.answer()
+
+
+REF_PAGE = 20
+
+
+@router.callback_query(F.data.regexp(r"^ref:list:\d+$"))
+async def cb_ref_list(cb: CallbackQuery):
+    uid = cb.from_user.id
+    lang = await ulang(uid)
+    total = await db.ref_count(uid)
+    kb = InlineKeyboardBuilder()
+    if total == 0:
+        kb.button(text=t(lang, "btn_back"), callback_data="menu:ref")
+        await show(cb, t(lang, "ref_empty"), kb.as_markup())
+        return await cb.answer()
+    pages = pages_of(total, REF_PAGE)
+    page = min(int(cb.data.split(":")[2]), pages - 1)
+    rows = await db.ref_list(uid, REF_PAGE, page * REF_PAGE)
+    text = t(
+        lang, "ref_list_title",
+        lines="\n".join(ref_line(r) for r in rows), page=page + 1, pages=pages,
+    )
+    nav = 0
+    if page > 0:
+        kb.button(text=t(lang, "btn_prev"), callback_data=f"ref:list:{page - 1}")
+        nav += 1
+    if page < pages - 1:
+        kb.button(text=t(lang, "btn_next"), callback_data=f"ref:list:{page + 1}")
+        nav += 1
+    kb.button(text=t(lang, "btn_back"), callback_data="menu:ref")
+    kb.adjust(*([nav] if nav else []), 1)
+    await show(cb, text, kb.as_markup())
+    await cb.answer()
+
+
 # ---------------- магазин ----------------
 async def open_shop(ev):
     lang = await ulang(ev.from_user.id)
@@ -248,6 +338,12 @@ async def msg_shop(m: Message, state: FSMContext):
 async def msg_profile(m: Message, state: FSMContext):
     await state.clear()
     await open_profile(m)
+
+
+@router.message(F.text.in_(_labels("btn_ref")))
+async def msg_ref(m: Message, state: FSMContext):
+    await state.clear()
+    await open_ref(m)
 
 
 @router.message(F.text.in_(_labels("btn_lang")))

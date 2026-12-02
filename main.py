@@ -10,6 +10,7 @@ from aiogram.types import BotCommand, Message
 from aiogram import Router
 
 import db
+import gate
 import handlers_admin
 import handlers_user
 from config import BOT_TOKEN, OWNER_IDS
@@ -37,7 +38,11 @@ async def main():
     # забаненные пользователи не могут пользоваться ботом
     for observer in (dp.message, dp.callback_query, dp.pre_checkout_query):
         observer.outer_middleware(BanMiddleware())
+    # обязательная подписка (заявка в канал): сообщения и кнопки
+    for observer in (dp.message, dp.callback_query):
+        observer.outer_middleware(gate.GateMiddleware())
     dp.include_router(common)
+    dp.include_router(gate.router)
     dp.include_router(handlers_admin.router)
     dp.include_router(handlers_user.router)
     await bot.set_my_commands([BotCommand(command="start", description="🏠 Меню / Menu")])
