@@ -1,10 +1,12 @@
 import html
+import re
 
 from aiogram import BaseMiddleware, Bot
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import BaseFilter
 from aiogram.types import (
-    CallbackQuery, InlineKeyboardMarkup, Message, PreCheckoutQuery, TelegramObject,
+    BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message, PreCheckoutQuery,
+    TelegramObject,
 )
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
@@ -127,6 +129,50 @@ async def show_photo(ev, photo: str, caption: str, kb: InlineKeyboardMarkup | No
             await ev.message.delete()
         except Exception:
             pass
+
+
+async def photo_card(ev, photo: str, caption: str, kb: InlineKeyboardMarkup | None = None) -> bool:
+    """Отправляет фото с подписью (HTML, при ошибке разметки обычным текстом).
+    Если пришли с кнопки, старое сообщение удаляется. Возвращает True при успехе."""
+    sent = False
+    for pm in ("HTML", None):
+        try:
+            await ev.bot.send_photo(
+                ev.from_user.id, photo, caption=caption or None, reply_markup=kb, parse_mode=pm
+            )
+            sent = True
+            break
+        except TelegramBadRequest as e:
+            if pm == "HTML" and "parse entities" in str(e):
+                continue
+            return False
+        except Exception:
+            return False
+    if sent and isinstance(ev, CallbackQuery):
+        try:
+            await ev.message.delete()
+        except Exception:
+            pass
+    return sent
+
+
+async def send_rich(bot: Bot, chat_id: int, text: str, kb: InlineKeyboardMarkup | None = None):
+    try:
+        await bot.send_message(chat_id, text, reply_markup=kb, parse_mode="HTML")
+    except TelegramBadRequest:
+        await bot.send_message(chat_id, text, reply_markup=kb, parse_mode=None)
+
+
+async def extract_photo_id(m: Message, bot: Bot):
+    """file_id фото. Картинку, присланную файлом (PNG/JPG), перезаливаем как фото."""
+    if m.photo:
+        return m.photo[-1].file_id
+    d = m.document
+    if d and (d.mime_type or "").startswith("image/") and (d.file_size or 0) < 10 * 1024 * 1024:
+        buf = await bot.download(d)
+        sent = await bot.send_photo(m.chat.id, BufferedInputFile(buf.read(), filename="photo.png"))
+        return sent.photo[-1].file_id
+    return None
 
 
 async def notify_admins(bot: Bot, text: str, kb: InlineKeyboardMarkup | None = None):

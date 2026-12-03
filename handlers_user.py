@@ -1,4 +1,6 @@
+import html
 import logging
+import re
 from urllib.parse import quote
 
 from aiogram import Bot, F, Router
@@ -17,7 +19,8 @@ from config import CRYPTOBOT_TOKEN
 from texts import D, T, t
 from utils import (
     ADMIN_BTN, admin_ids, esc, is_admin, mark_paid, not_cmd, order_card,
-    pages_of, pdesc, pname, ref_line, show, show_photo, show_rich, ulang,
+    pages_of, pdesc, photo_card, pname, ref_line, send_rich, show, show_photo,
+    show_rich, ulang,
 )
 
 router = Router()
@@ -83,7 +86,17 @@ def home_kb(lang: str):
 
 async def send_home(ev, lang: str):
     text = await db.get_setting(f"greeting_{lang}") or t(lang, "default_greeting")
-    await show_rich(ev, text, await main_kb(lang, ev.from_user.id))
+    kb = await main_kb(lang, ev.from_user.id)
+    photo = await db.get_setting("greeting_photo")
+    if photo:
+        plain = html.unescape(re.sub(r"<[^>]+>", "", text))
+        if len(plain) <= 1000:  # подпись к фото ограничена 1024 символами
+            if await photo_card(ev, photo, text, kb):
+                return
+        elif await photo_card(ev, photo, "", None):  # длинный текст: фото, затем текст с кнопками
+            await send_rich(ev.bot, ev.from_user.id, text, kb)
+            return
+    await show_rich(ev, text, kb)
 
 
 # ---------------- /start и меню ----------------

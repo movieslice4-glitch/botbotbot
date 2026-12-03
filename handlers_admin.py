@@ -13,7 +13,7 @@ import db
 from config import OWNER_IDS
 from texts import D, t
 from utils import (
-    ADMIN_BTN, IsAdmin, esc, is_admin, mark_paid, not_cmd, order_card,
+    ADMIN_BTN, IsAdmin, esc, extract_photo_id, is_admin, mark_paid, not_cmd, order_card,
     pages_of, plain_name, ref_line, show, show_photo, ulang, who,
 )
 
@@ -47,6 +47,10 @@ class AddProduct(StatesGroup):
 
 
 class EditPhoto(StatesGroup):
+    photo = State()
+
+
+class GreetPhoto(StatesGroup):
     photo = State()
 
 
@@ -140,17 +144,65 @@ SECTIONS = {
 }
 
 
-@router.callback_query(F.data.regexp(r"^adm:(greet|support|wallets)$"))
-async def adm_section(cb: CallbackQuery):
-    key = cb.data.split(":")[1]
+async def render_section(cb: CallbackQuery, key: str):
     title, keys = SECTIONS[key]
     lines = []
     for k in keys:
         v = await db.get_setting(k)
         lines.append(f"▫️ <b>{esc(SETTINGS[k])}</b>\n{preview(v) if v else '— не задано —'}")
     rows = [(f"✏️ {SETTINGS[k]}", f"adm:set:{k}") for k in keys]
+    if key == "greet":
+        has = bool(await db.get_setting("greeting_photo"))
+        lines.append(f"▫️ <b>Фото к приветствию</b>\n{'✅ установлено' if has else '— нет —'}")
+        rows.append(("🖼 Заменить фото" if has else "🖼 Добавить фото", "adm:gphoto"))
+        if has:
+            rows.append(("🗑 Убрать фото", "adm:gphotodel"))
     await show(cb, f"<b>{title}</b>\n{D}\n" + "\n\n".join(lines), kb_of(rows))
+
+
+@router.callback_query(F.data.regexp(r"^adm:(greet|support|wallets)$"))
+async def adm_section(cb: CallbackQuery):
+    await render_section(cb, cb.data.split(":")[1])
     await cb.answer()
+
+
+@router.callback_query(F.data == "adm:gphoto")
+async def adm_gphoto(cb: CallbackQuery, state: FSMContext):
+    await state.set_state(GreetPhoto.photo)
+    await show(
+        cb,
+        f"🖼 <b>Фото к приветствию</b>\n{D}\n"
+        f"Отправьте картинку: как обычное фото или файлом (PNG/JPG до 10 МБ). "
+        f"Она будет показываться над текстом приветствия.\n\n"
+        f"💡 Если текст приветствия длиннее 1000 символов, фото придёт отдельным сообщением перед ним.",
+        cancel_kb(),
+    )
+    await cb.answer()
+
+
+@router.callback_query(F.data == "adm:gphotodel")
+async def adm_gphotodel(cb: CallbackQuery):
+    await db.set_setting("greeting_photo", "")
+    await render_section(cb, "greet")
+    await cb.answer("Фото убрано")
+
+
+@router.message(GreetPhoto.photo, F.photo | F.document)
+async def adm_gphoto_got(m: Message, state: FSMContext, bot: Bot):
+    fid = await extract_photo_id(m, bot)
+    if not fid:
+        return await m.answer("Нужна картинка (фото или файл PNG/JPG). Попробуйте ещё раз:")
+    await db.set_setting("greeting_photo", fid)
+    await state.clear()
+    await m.answer(
+        "✅ <b>Фото к приветствию сохранено.</b>\nПроверьте командой /start",
+        reply_markup=kb_of([("👋 К настройкам приветствия", "adm:greet")], back="adm:home", back_text="⚙️ В админ-панель"),
+    )
+
+
+@router.message(GreetPhoto.photo, not_cmd)
+async def adm_gphoto_bad(m: Message):
+    await m.answer("Нужна именно картинка. Отправьте фото или файл PNG/JPG, либо нажмите «Отмена».")
 
 
 @router.callback_query(F.data.startswith("adm:set:"))
@@ -269,10 +321,13 @@ async def adm_pphoto(cb: CallbackQuery, state: FSMContext):
     await cb.answer()
 
 
-@router.message(EditPhoto.photo, F.photo)
-async def adm_pphoto_got(m: Message, state: FSMContext):
+@router.message(EditPhoto.photo, F.photo | F.document)
+async def adm_pphoto_got(m: Message, state: FSMContext, bot: Bot):
+    fid = await extract_photo_id(m, bot)
+    if not fid:
+        return await m.answer("Нужна картинка (фото или файл PNG/JPG). Попробуйте ещё раз:")
     pid = (await state.get_data())["pid"]
-    await db.set_product_photo(pid, m.photo[-1].file_id)
+    await db.set_product_photo(pid, fid)
     await state.clear()
     await m.answer("✅ <b>Фото сохранено</b>", reply_markup=kb_of([("📦 К товару", f"adm:p:{pid}")], back="adm:products"))
 
@@ -367,9 +422,12 @@ async def finish_product(ev, state: FSMContext, photo):
     )
 
 
-@router.message(AddProduct.photo, F.photo)
-async def p_photo(m: Message, state: FSMContext):
-    await finish_product(m, state, m.photo[-1].file_id)
+@router.message(AddProduct.photo, F.photo | F.document)
+async def p_photo(m: Message, state: FSMContext, bot: Bot):
+    fid = await extract_photo_id(m, bot)
+    if not fid:
+        return await m.answer("Нужна картинка (фото или файл PNG/JPG). Попробуйте ещё раз:")
+    await finish_product(m, state, fid)
 
 
 @router.callback_query(F.data == "adm:pskip", AddProduct.photo)
