@@ -13,7 +13,7 @@ import db
 from config import OWNER_IDS
 from texts import D, t
 from utils import (
-    ADMIN_BTN, IsAdmin, esc, extract_photo_id, is_admin, mark_paid, not_cmd, order_card,
+    ADMIN_BTN, IsAdmin, SCREENS, esc, extract_photo_id, is_admin, mark_paid, not_cmd, order_card,
     pages_of, plain_name, ref_line, show, show_photo, ulang, who,
 )
 
@@ -51,6 +51,10 @@ class EditPhoto(StatesGroup):
 
 
 class GreetPhoto(StatesGroup):
+    photo = State()
+
+
+class ScreenPhoto(StatesGroup):
     photo = State()
 
 
@@ -100,6 +104,7 @@ MENU = [
     ("📦 Товары", "adm:products"),
     ("🧾 Заказы", "adm:orders"),
     ("👋 Приветствие", "adm:greet"),
+    ("🖼 Фото экранов", "adm:photos"),
     ("🆘 Поддержка", "adm:support"),
     ("💼 Кошельки", "adm:wallets"),
     ("📣 Рассылка", "adm:bcast"),
@@ -853,3 +858,94 @@ async def adm_rlookup_got(m: Message, state: FSMContext):
         return await m.answer("Нужен числовой ID. Попробуйте ещё раз:")
     await state.clear()
     await render_user_refs(m, int(raw), 0)
+
+
+# ---------------- фото экранов ----------------
+async def render_photos(cb: CallbackQuery):
+    rows = []
+    for key, (title, setting) in SCREENS.items():
+        has = bool(await db.get_setting(setting))
+        rows.append((f"{'✅' if has else '▫️'} {title}", f"adm:ph:{key}"))
+    text = (
+        f"🖼 <b>Фото экранов</b>\n{D}\n"
+        f"К любому разделу бота можно добавить картинку: она показывается над текстом раздела.\n"
+        f"✅ фото есть  ▫️ фото нет\n\n"
+        f"<i>Фото товаров задаются в карточке самого товара («Товары»).</i>"
+    )
+    await show(cb, text, kb_of(rows))
+
+
+async def render_photo_card(cb: CallbackQuery, key: str):
+    title, setting = SCREENS[key]
+    photo = await db.get_setting(setting)
+    rows = [("🖼 Заменить фото" if photo else "🖼 Добавить фото", f"adm:phset:{key}")]
+    if photo:
+        rows.append(("🗑 Убрать фото", f"adm:phdel:{key}"))
+    kb = kb_of(rows, back="adm:photos")
+    caption = f"🖼 <b>{title}</b>\n{D}\n" + ("✅ Фото установлено" if photo else "Фото не задано")
+    if photo:
+        await show_photo(cb, photo, caption, kb)
+    else:
+        await show(cb, caption, kb)
+
+
+@router.callback_query(F.data == "adm:photos")
+async def adm_photos(cb: CallbackQuery, state: FSMContext):
+    await state.clear()
+    await render_photos(cb)
+    await cb.answer()
+
+
+@router.callback_query(F.data.regexp(r"^adm:ph:\w+$"))
+async def adm_ph(cb: CallbackQuery):
+    key = cb.data.split(":")[2]
+    if key not in SCREENS:
+        return await cb.answer()
+    await render_photo_card(cb, key)
+    await cb.answer()
+
+
+@router.callback_query(F.data.regexp(r"^adm:phdel:\w+$"))
+async def adm_phdel(cb: CallbackQuery):
+    key = cb.data.split(":")[2]
+    if key not in SCREENS:
+        return await cb.answer()
+    await db.set_setting(SCREENS[key][1], "")
+    await render_photo_card(cb, key)
+    await cb.answer("Фото убрано")
+
+
+@router.callback_query(F.data.regexp(r"^adm:phset:\w+$"))
+async def adm_phset(cb: CallbackQuery, state: FSMContext):
+    key = cb.data.split(":")[2]
+    if key not in SCREENS:
+        return await cb.answer()
+    await state.set_state(ScreenPhoto.photo)
+    await state.update_data(key=key)
+    await show(
+        cb,
+        f"🖼 <b>{SCREENS[key][0]}</b>\n{D}\n"
+        f"Отправьте картинку: как обычное фото или файлом (PNG/JPG до 10 МБ).\n\n"
+        f"💡 Если текст раздела длиннее 1000 символов, фото придёт отдельным сообщением перед ним.",
+        cancel_kb(),
+    )
+    await cb.answer()
+
+
+@router.message(ScreenPhoto.photo, F.photo | F.document)
+async def adm_phset_got(m: Message, state: FSMContext, bot: Bot):
+    fid = await extract_photo_id(m, bot)
+    if not fid:
+        return await m.answer("Нужна картинка (фото или файл PNG/JPG). Попробуйте ещё раз:")
+    key = (await state.get_data())["key"]
+    await db.set_setting(SCREENS[key][1], fid)
+    await state.clear()
+    await m.answer(
+        f"✅ <b>Фото сохранено:</b> {SCREENS[key][0]}",
+        reply_markup=kb_of([("🖼 К списку экранов", "adm:photos")], back="adm:home", back_text="⚙️ В админ-панель"),
+    )
+
+
+@router.message(ScreenPhoto.photo, not_cmd)
+async def adm_phset_bad(m: Message):
+    await m.answer("Нужна именно картинка. Отправьте фото или файл PNG/JPG, либо нажмите «Отмена».")

@@ -163,6 +163,31 @@ async def send_rich(bot: Bot, chat_id: int, text: str, kb: InlineKeyboardMarkup 
         await bot.send_message(chat_id, text, reply_markup=kb, parse_mode=None)
 
 
+# экраны, к которым админ может добавить фото: ключ -> (название, ключ настройки)
+SCREENS = {
+    "home": ("👋 Приветствие / главное меню", "greeting_photo"),
+    "shop": ("🛒 Магазин (список товаров)", "photo_shop"),
+    "profile": ("👤 Профиль", "photo_profile"),
+    "ref": ("🤝 Рефералы", "photo_ref"),
+    "support": ("🆘 Поддержка", "photo_support"),
+    "lang": ("🌐 Выбор языка", "photo_lang"),
+}
+
+
+async def show_screen(ev, screen: str, text: str, kb=None, rich: bool = False):
+    """Показывает экран. Если для него задано фото, текст идёт подписью под фото."""
+    photo = await db.get_setting(SCREENS[screen][1])
+    if photo:
+        plain = html.unescape(re.sub(r"<[^>]+>", "", text))
+        if len(plain) <= 1000:  # подпись к фото ограничена 1024 символами
+            if await photo_card(ev, photo, text, kb):
+                return
+        elif await photo_card(ev, photo, "", None):  # длинный текст: фото, затем текст
+            await send_rich(ev.bot, ev.from_user.id, text, kb)
+            return
+    await (show_rich if rich else show)(ev, text, kb)
+
+
 async def extract_photo_id(m: Message, bot: Bot):
     """file_id фото. Картинку, присланную файлом (PNG/JPG), перезаливаем как фото."""
     if m.photo:

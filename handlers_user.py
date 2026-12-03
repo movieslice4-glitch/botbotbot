@@ -1,6 +1,4 @@
-import html
 import logging
-import re
 from urllib.parse import quote
 
 from aiogram import Bot, F, Router
@@ -19,8 +17,7 @@ from config import CRYPTOBOT_TOKEN
 from texts import D, T, t
 from utils import (
     ADMIN_BTN, admin_ids, esc, is_admin, mark_paid, not_cmd, order_card,
-    pages_of, pdesc, photo_card, pname, ref_line, send_rich, show, show_photo,
-    show_rich, ulang,
+    pages_of, pdesc, pname, ref_line, show, show_photo, show_screen, ulang,
 )
 
 router = Router()
@@ -86,17 +83,7 @@ def home_kb(lang: str):
 
 async def send_home(ev, lang: str):
     text = await db.get_setting(f"greeting_{lang}") or t(lang, "default_greeting")
-    kb = await main_kb(lang, ev.from_user.id)
-    photo = await db.get_setting("greeting_photo")
-    if photo:
-        plain = html.unescape(re.sub(r"<[^>]+>", "", text))
-        if len(plain) <= 1000:  # подпись к фото ограничена 1024 символами
-            if await photo_card(ev, photo, text, kb):
-                return
-        elif await photo_card(ev, photo, "", None):  # длинный текст: фото, затем текст с кнопками
-            await send_rich(ev.bot, ev.from_user.id, text, kb)
-            return
-    await show_rich(ev, text, kb)
+    await show_screen(ev, "home", text, await main_kb(lang, ev.from_user.id), rich=True)
 
 
 # ---------------- /start и меню ----------------
@@ -118,7 +105,7 @@ async def do_start(ev, payload: str = ""):
                 await ev.bot.send_message(ref, t(await ulang(ref), "ref_new_user"))
             except Exception:
                 pass
-        await show(ev, t("ru", "choose_lang"), lang_kb())
+        await show_screen(ev, "lang", t("ru", "choose_lang"), lang_kb())
         return
     lang = existing["lang"] or "ru"
     await send_home(ev, lang)
@@ -139,7 +126,7 @@ async def cb_home(cb: CallbackQuery, state: FSMContext):
 
 
 async def open_lang(ev):
-    await show(ev, t("ru", "choose_lang"), lang_kb())
+    await show_screen(ev, "lang", t("ru", "choose_lang"), lang_kb())
 
 
 @router.callback_query(F.data == "menu:lang")
@@ -171,7 +158,7 @@ async def open_support(ev):
         kb.button(text=t(lang, "btn_write"), url=f"https://t.me/{username}")
     kb.button(text=t(lang, "btn_back"), callback_data="menu:home")
     kb.adjust(1)
-    await show_rich(ev, text, kb.as_markup())
+    await show_screen(ev, "support", text, kb.as_markup(), rich=True)
 
 
 @router.callback_query(F.data == "menu:support")
@@ -237,7 +224,7 @@ async def open_profile(ev):
         count=await db.user_paid_count(uid),
         orders="\n".join(lines) or "—",
     )
-    await show(ev, text, home_kb(lang))
+    await show_screen(ev, "profile", text, home_kb(lang))
 
 
 @router.callback_query(F.data == "menu:profile")
@@ -272,7 +259,7 @@ async def open_ref(ev):
     )
     kb.button(text=t(lang, "btn_home"), callback_data="menu:home")
     kb.adjust(1)
-    await show(ev, text, kb.as_markup())
+    await show_screen(ev, "ref", text, kb.as_markup())
 
 
 @router.callback_query(F.data == "menu:ref")
@@ -326,7 +313,7 @@ async def open_shop(ev):
         )
     kb.button(text=t(lang, "btn_home"), callback_data="menu:home")
     kb.adjust(1)
-    await show(ev, t(lang, "shop_title" if products else "shop_empty"), kb.as_markup())
+    await show_screen(ev, "shop", t(lang, "shop_title" if products else "shop_empty"), kb.as_markup())
 
 
 @router.callback_query(F.data == "menu:shop")
