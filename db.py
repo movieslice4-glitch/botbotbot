@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS products(
     price_stars INTEGER, price_usd REAL, active INTEGER DEFAULT 1, photo TEXT);
 CREATE TABLE IF NOT EXISTS banned(id INTEGER PRIMARY KEY, created INTEGER);
 CREATE TABLE IF NOT EXISTS passes(user_id INTEGER PRIMARY KEY, created INTEGER);
+CREATE TABLE IF NOT EXISTS join_requests(user_id INTEGER PRIMARY KEY, created INTEGER);
 CREATE TABLE IF NOT EXISTS pending_ref(user_id INTEGER PRIMARY KEY, referrer INTEGER);
 
 CREATE TABLE IF NOT EXISTS orders(
@@ -249,6 +250,18 @@ async def add_pass(uid):
 
 async def has_pass(uid) -> bool:
     return await one("SELECT 1 x FROM passes WHERE user_id=?", (uid,)) is not None
+
+
+async def add_join_request(uid):
+    await run("INSERT OR IGNORE INTO join_requests(user_id,created) VALUES(?,?)", (uid, int(time.time())))
+
+
+async def has_join_request(uid) -> bool:
+    return await one("SELECT 1 x FROM join_requests WHERE user_id=?", (uid,)) is not None
+
+
+async def count_join_requests() -> int:
+    return (await one("SELECT COUNT(*) c FROM join_requests"))["c"]
 
 
 async def count_passes() -> int:

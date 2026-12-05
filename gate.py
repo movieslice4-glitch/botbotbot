@@ -1,5 +1,5 @@
-"""Обязательная подписка: доступ к боту открывается, когда пользователь подал заявку
-на вступление в канал (или уже состоит в нём)."""
+"""Обязательная подписка. Доступ к боту выдаётся только после нажатия «Я подал заявку»,
+если бот видит заявку в канал или человек уже состоит в канале."""
 from aiogram import BaseMiddleware, Bot, F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, ChatJoinRequest, Message
@@ -14,31 +14,33 @@ router = Router()
 
 GATE_TEXT = (
     f"🔒 <b>Доступ к боту</b>\n{D}\n"
-    "Подайте заявку на вступление в наш канал, и бот сразу откроет доступ 👇\n\n"
-    "<i>Submit a join request to our channel and the bot will unlock access.</i>"
+    "1️⃣ Нажмите «Подать заявку» и отправьте заявку на вступление в канал\n"
+    "2️⃣ Вернитесь сюда и нажмите «Я подал заявку» 👇\n\n"
+    "<i>Submit a join request to our channel, then press “I applied” here.</i>"
 )
-GATE_FAIL = "Заявка пока не найдена. Подайте заявку по кнопке и нажмите снова.\nRequest not found yet."
-GATE_OK = (
-    "✅ <b>Заявка получена!</b>\nДоступ к боту открыт. / Access granted."
-)
+GATE_FAIL = "Заявка не найдена. Подайте заявку по кнопке «Подать заявку» и нажмите снова.\nRequest not found."
 
 
-async def has_access(bot: Bot, uid: int) -> bool:
+async def has_access(uid: int) -> bool:
+    """Доступ есть у админов и у тех, кому его уже выдали кнопкой. Сам по себе бот доступ не открывает."""
     cid = await db.get_setting("channel_id")
     if not cid:
         return True
-    if await is_admin(uid) or await db.has_pass(uid):
+    return await is_admin(uid) or await db.has_pass(uid)
+
+
+async def can_grant(bot: Bot, uid: int) -> bool:
+    """Проверка по нажатию кнопки: заявка в канал видна боту или человек уже в канале."""
+    if await db.has_join_request(uid):
         return True
-    try:  # уже состоит в канале
+    cid = await db.get_setting("channel_id")
+    try:
         m = await bot.get_chat_member(int(cid), uid)
-        if m.status in ("member", "administrator", "creator") or (
+        return m.status in ("member", "administrator", "creator") or (
             m.status == "restricted" and getattr(m, "is_member", False)
-        ):
-            await db.add_pass(uid)
-            return True
+        )
     except Exception:
-        pass
-    return False
+        return False
 
 
 async def gate_kb():
@@ -61,7 +63,7 @@ class GateMiddleware(BaseMiddleware):
         if isinstance(event, CallbackQuery) and event.data == "sub:check":
             return await handler(event, data)
         bot: Bot = data["bot"]
-        if await has_access(bot, u.id):
+        if await has_access(u.id):
             return await handler(event, data)
 
         # запоминаем реферала, пока человек не прошёл проверку
@@ -80,7 +82,9 @@ class GateMiddleware(BaseMiddleware):
 
 @router.callback_query(F.data == "sub:check")
 async def sub_check(cb: CallbackQuery, bot: Bot, state: FSMContext):
-    if await has_access(bot, cb.from_user.id):
+    uid = cb.from_user.id
+    if await has_access(uid) or await can_grant(bot, uid):
+        await db.add_pass(uid)  # доступ выдаётся только здесь, после нажатия кнопки
         await state.clear()
         await cb.answer("✅")
         await do_start(cb, "")
@@ -90,16 +94,9 @@ async def sub_check(cb: CallbackQuery, bot: Bot, state: FSMContext):
 
 @router.chat_join_request()
 async def on_join_request(req: ChatJoinRequest, bot: Bot):
+    """Бот только запоминает заявку. Доступ человек получает сам, нажав «Я подал заявку».
+    Заявку в канал бот не одобряет и не отклоняет."""
     cid = await db.get_setting("channel_id")
     if not cid or str(req.chat.id) != cid:
         return
-    # бот только фиксирует заявку и открывает доступ к боту, заявку в канал он не одобряет
-    await db.add_pass(req.from_user.id)
-    kb = InlineKeyboardBuilder()
-    kb.button(text="🚀 Открыть меню / Open menu", callback_data="sub:check")
-    try:  # бот может написать пользователю в течение 5 минут после заявки
-        await bot.send_message(
-            getattr(req, "user_chat_id", None) or req.from_user.id, GATE_OK, reply_markup=kb.as_markup()
-        )
-    except Exception:
-        pass
+    await db.add_join_request(req.from_user.id)
